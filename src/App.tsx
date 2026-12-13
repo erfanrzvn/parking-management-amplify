@@ -101,7 +101,7 @@ function App() {
   }
 
   // Show authenticated dashboard
-  if (isAuthenticated && userRole) {
+  if (isAuthenticated && userRole && user) {
     console.log('Rendering: Dashboard');
     return (
       <div className="app">

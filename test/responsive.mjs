@@ -27,7 +27,7 @@ export const cancelReservation = async()=>reservation;
 const auth = `
 const role = new URLSearchParams(location.search).get('role');
 export const fetchAuthSession=async()=> role ? {tokens:{accessToken:{payload:{'cognito:groups':[role]}}}} : {};
-export const fetchUserAttributes=async()=>({email:'alexandra.long.resident@example.com',sub:'user-1'});
+export const fetchUserAttributes=async()=>{await new Promise(resolve=>setTimeout(resolve,150));return {email:'alexandra.long.resident@example.com',sub:'user-1'};};
 export const signOut=async()=>{};
 export const signIn=async()=>({nextStep:{signInStep:'CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED'}});
 export const confirmSignIn=async()=>({isSignedIn:true});

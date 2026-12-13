@@ -325,6 +325,11 @@ export default function AdminPanel({ user }: AdminPanelProps) {
             failed
             errors
             message
+            credentials {
+              email
+              residentCode
+              tempPassword
+            }
           }
         }
       `;

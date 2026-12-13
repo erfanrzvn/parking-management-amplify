@@ -13,7 +13,7 @@ export default function ResidentPanel({ user }: ResidentPanelProps) {
 
   useEffect(() => {
     loadResidentData();
-  }, []);
+  }, [user?.userId, user?.username]);
 
   const loadResidentData = async () => {
     try {
