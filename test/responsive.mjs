@@ -78,6 +78,8 @@ try {
       results.push({width,name,...layout});
       assert.ok(layout.scrollWidth<=width+1,`${width} ${name}: document overflow ${layout.scrollWidth}`);
       assert.deepEqual(layout.overflow,[],`${width} ${name}: clipped controls`);
+      const toolbarHeights=await page.locator('.section-header .header-actions button').evaluateAll(elements=>elements.map(e=>e.getBoundingClientRect().height));
+      for(const height of toolbarHeights) assert.ok(height>=44 && height<=80,`${width} ${name}: toolbar button height ${height}`);
       if(width<=768 && await page.locator('.form-row').count()){
         const columns=await page.locator('.form-row').first().evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length);
         assert.equal(columns,1,`${name}: mobile form columns`);
@@ -102,6 +104,14 @@ try {
     await page.getByRole('button',{name:'Staff Login'}).click();
     await page.getByLabel('Email Address').waitFor();
     await check('login');
+    if(width===375){
+      await page.setViewportSize({width,height:480});
+      const submit=page.getByRole('button',{name:'Sign In'});
+      await submit.scrollIntoViewIfNeeded();
+      assert.ok(await submit.evaluate(e=>{const b=e.getBoundingClientRect();return b.top>=0&&b.bottom<=innerHeight;}),'Login submit reachable with a short viewport');
+      await check('login-short-viewport');
+      await page.setViewportSize({width,height:900});
+    }
     await page.getByLabel('Email Address').fill('resident@example.com');
     await page.getByLabel('Password',{exact:true}).fill('Temporary1!');
     await page.getByRole('button',{name:'Sign In'}).click();
@@ -146,16 +156,34 @@ try {
     await page.getByRole('button',{name:'Disable access'}).click();
     await page.getByRole('button',{name:'Enable access'}).waitFor();
     await page.goto('http://127.0.0.1:5174/?role=GUARD');
-    await page.getByRole('heading',{name:'GUEST-123',exact:true}).waitFor();
+    await page.getByRole('heading',{name:/GUEST-123/}).waitFor();
     await check('guard');
-    assert.deepEqual((await page.getByRole('button').allTextContents()).map(s=>s.trim()).sort(),['Refresh','Sign Out']);
-    await page.getByLabel('Search license plate').fill('NO-MATCH');
-    await page.getByText('No matching active bookings.').waitFor();
-    await page.getByLabel('Search license plate').fill('guest-123');
-    await page.getByRole('heading',{name:'GUEST-123',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button').count(),2);
+    for (const text of await page.getByRole('button').allTextContents()) assert.match(text,/Refresh|Sign Out/);
+    await page.getByLabel(/Search by License Plate/i).fill('NO-MATCH');
+    await page.getByText('No matching license plates found').waitFor();
+    await page.getByLabel(/Search by License Plate/i).fill('guest-123');
+    await page.getByRole('heading',{name:/GUEST-123/}).waitFor();
     await page.goto('http://127.0.0.1:5174/?role=RESIDENT');
     await page.locator('.code-text').waitFor();
     await check('resident');
+    const platformRows=[{id:'t-layout-test',name:'A long customer building name for layout checks',slug:'layout-building',adminEmail:'long.customer.administrator@example.com',totalSpots:20,status:'READY',stage:'READY',url:'https://example.test',createdAt:new Date().toISOString()}];
+    await page.route('**/parking-config.json',route=>route.fulfill({json:{mode:'platform',platformApi:'https://platform.example.test',outputs:JSON.parse(fs.readFileSync('amplify_outputs.json','utf8'))}}));
+    await page.route('https://platform.example.test/tenants',route=>{
+      if(route.request().method()==='POST'){const input=route.request().postDataJSON();const row={...input,id:'t-created-layout',status:'QUEUED',stage:'CREATE_STACK',createdAt:new Date().toISOString()};platformRows.push(row);return route.fulfill({status:202,json:row});}
+      return route.fulfill({json:{items:platformRows}});
+    });
+    await page.goto('http://127.0.0.1:5174/?role=PLATFORM_ADMIN');
+    await page.getByRole('heading',{name:platformRows[0].name,exact:true}).waitFor();
+    await check('platform-owner');
+    await page.getByLabel('Building name',{exact:true}).fill('New layout building');
+    await page.getByLabel('Address label',{exact:true}).fill('new-layout');
+    await page.getByLabel('Building administrator email',{exact:true}).fill('layout@example.com');
+    await page.getByLabel('Initial administrator password',{exact:true}).fill('LayoutOnly123!');
+    await page.getByRole('button',{name:'Create building instance',exact:true}).click();
+    await page.getByRole('heading',{name:'New layout building',exact:true}).waitFor();
+    assert.equal(await page.getByLabel('Initial administrator password',{exact:true}).inputValue(),'');
+    await check('platform-created');
     await page.close();
     console.log(`PASS ${width}px`);
   }

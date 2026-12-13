@@ -5,7 +5,7 @@ const { randomUUID, randomBytes } = require('node:crypto');
 const { resolveHouseholdCode } = require('./households');
 const { requireAdmin } = require('./access');
 const { logAction } = require('./auditLogger');
-const docClient = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
+const docClient = require('./database').createDocumentClient();
 const cognitoClient = new CognitoIdentityProviderClient({});
 const USER_POOL_ID = process.env.USER_POOL_ID || 'ca-central-1_dBeo5yZXq';
 exports.handler = async event => {

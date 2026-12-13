@@ -5,7 +5,7 @@ const { requireAdmin } = require('./access');
 const { parseCSV } = require('./csv');
 const { handler: create } = require('./createResidentWithCognito');
 const { handler: update } = require('./updateResident');
-const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+const client = require('./database').createDocumentClient();
 exports.handler = async event => {
   requireAdmin(event);
   const records = parseCSV(event.arguments.csvData);

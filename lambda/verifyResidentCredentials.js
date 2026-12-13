@@ -1,7 +1,7 @@
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
 const { normalize, scanAll } = require('./households');
-const client = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+const client = require('./database').createDocumentClient();
 exports.handler = async event => {
   const now = Math.floor(Date.now() / 1000), window = Math.floor(now / 900);
   const source = event.identity?.sourceIp;

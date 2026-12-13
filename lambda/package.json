@@ -3,9 +3,16 @@
   "version": "1.0.0",
   "type": "commonjs",
   "dependencies": {
+    "@aws-sdk/client-amplify": "^3.1101.0",
+    "@aws-sdk/client-appsync": "^3.1101.0",
+    "@aws-sdk/client-cloudformation": "^3.1101.0",
     "@aws-sdk/client-cognito-identity-provider": "^3.600.0",
     "@aws-sdk/client-dynamodb": "^3.600.0",
+    "@aws-sdk/client-lambda": "^3.600.0",
+    "@aws-sdk/client-s3": "^3.1101.0",
+    "@aws-sdk/client-secrets-manager": "^3.1101.0",
+    "@aws-sdk/client-sfn": "^3.1101.0",
     "@aws-sdk/lib-dynamodb": "^3.600.0",
-    "@aws-sdk/client-lambda": "^3.600.0"
+    "fflate": "^0.8.2"
   }
 }

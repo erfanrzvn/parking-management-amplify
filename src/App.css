@@ -2993,3 +2993,10 @@ body {
 .guard-create-form { margin-top: 1.5rem; max-width: 800px; }
 .guard-panel .info-item { align-items: flex-start; flex-direction: column; gap: 0.5rem; }
 .guard-panel .info-value { font-size: 1rem; }
+.platform-console .form-section { max-width: 1000px; margin: 0 auto 2rem; }
+.platform-buildings { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(420px,100%),1fr)); gap: 1.5rem; }
+.platform-buildings .info-card { min-width: 0; }
+.platform-buildings .info-item { flex-direction: column; align-items: flex-start; gap: .5rem; }
+.platform-buildings .info-value { font-size: 1rem; }
+.platform-buildings a { margin-top: 1rem; text-decoration: none; }
+.tenant-banner { padding: .6rem 1rem; text-align:center; background:#0f172a; color:#f1f5f9; font-weight:600; }

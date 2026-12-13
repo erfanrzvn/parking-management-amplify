@@ -3,7 +3,7 @@ const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, ScanCommand } = require('@aws-sdk/lib-dynamodb');
 
 const client = new DynamoDBClient({ region: process.env.AWS_REGION || 'ca-central-1' });
-const docClient = DynamoDBDocumentClient.from(client);
+const docClient = require('./database').createDocumentClient();
 
 const RESIDENT_TABLE = process.env.RESIDENT_TABLE || 'Resident';
 

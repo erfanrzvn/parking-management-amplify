@@ -1,0 +1,1088 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Independent parking customer runtime with IAM-isolated shared storage",
+  "Parameters": {
+    "TenantId": {
+      "Type": "String"
+    },
+    "TenantName": {
+      "Type": "String"
+    },
+    "SharedDataTable": {
+      "Type": "String"
+    },
+    "CodeBucket": {
+      "Type": "String"
+    },
+    "CodeKey": {
+      "Type": "String"
+    },
+    "ApiKeyExpires": {
+      "Type": "Number"
+    }
+  },
+  "Resources": {
+    "UserPool": {
+      "Type": "AWS::Cognito::UserPool",
+      "Properties": {
+        "UserPoolName": {
+          "Fn::Sub": "parking-${TenantId}"
+        },
+        "UsernameAttributes": [
+          "email"
+        ],
+        "UsernameConfiguration": {
+          "CaseSensitive": false
+        },
+        "AdminCreateUserConfig": {
+          "AllowAdminCreateUserOnly": true
+        },
+        "Policies": {
+          "PasswordPolicy": {
+            "MinimumLength": 8,
+            "RequireUppercase": true,
+            "RequireLowercase": true,
+            "RequireNumbers": true,
+            "RequireSymbols": true,
+            "TemporaryPasswordValidityDays": 7
+          }
+        },
+        "Schema": [
+          {
+            "Name": "email",
+            "Required": true,
+            "Mutable": true
+          }
+        ]
+      }
+    },
+    "UserPoolClient": {
+      "Type": "AWS::Cognito::UserPoolClient",
+      "Properties": {
+        "UserPoolId": {
+          "Ref": "UserPool"
+        },
+        "GenerateSecret": false,
+        "ExplicitAuthFlows": [
+          "ALLOW_USER_SRP_AUTH",
+          "ALLOW_REFRESH_TOKEN_AUTH"
+        ],
+        "PreventUserExistenceErrors": "ENABLED"
+      }
+    },
+    "ADMINGroup": {
+      "Type": "AWS::Cognito::UserPoolGroup",
+      "Properties": {
+        "UserPoolId": {
+          "Ref": "UserPool"
+        },
+        "GroupName": "ADMIN"
+      }
+    },
+    "RESIDENTGroup": {
+      "Type": "AWS::Cognito::UserPoolGroup",
+      "Properties": {
+        "UserPoolId": {
+          "Ref": "UserPool"
+        },
+        "GroupName": "RESIDENT"
+      }
+    },
+    "GUARDGroup": {
+      "Type": "AWS::Cognito::UserPoolGroup",
+      "Properties": {
+        "UserPoolId": {
+          "Ref": "UserPool"
+        },
+        "GroupName": "GUARD"
+      }
+    },
+    "Api": {
+      "Type": "AWS::AppSync::GraphQLApi",
+      "Properties": {
+        "Name": {
+          "Fn::Sub": "parking-${TenantId}"
+        },
+        "AuthenticationType": "API_KEY",
+        "AdditionalAuthenticationProviders": [
+          {
+            "AuthenticationType": "AMAZON_COGNITO_USER_POOLS",
+            "UserPoolConfig": {
+              "UserPoolId": {
+                "Ref": "UserPool"
+              },
+              "AwsRegion": {
+                "Ref": "AWS::Region"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Schema": {
+      "Type": "AWS::AppSync::GraphQLSchema",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "Definition": "# Canonical AppSync schema. All resolvers route to lambda/api.js.\ntype ParkingConfig @aws_api_key @aws_cognito_user_pools {\n  id: ID!\n  name: String\n  totalSpots: Int!\n  updatedBy: String\n  createdAt: AWSDateTime!\n  updatedAt: AWSDateTime!\n}\n\ntype Resident @aws_cognito_user_pools {\n  id: ID!\n  email: AWSEmail!\n  name: String\n  phone: String\n  building: String\n  floor: String\n  unitNumber: String\n  plate: String\n  residentCode: String!\n  userId: String!\n  householdId: String\n  deletedAt: AWSDateTime\n  createdAt: AWSDateTime!\n  updatedAt: AWSDateTime!\n}\n\ntype Reservation @aws_api_key @aws_cognito_user_pools {\n  householdId: String\n  id: ID!\n  residentId: String!\n  residentCode: String!\n  residentFloor: String\n  residentPlate: String\n  guestPlate: String!\n  guestMobile: AWSPhone!\n  guestEmail: AWSEmail!\n  startTime: AWSDateTime!\n  endTime: AWSDateTime!\n  status: String\n  deletedAt: AWSDateTime\n  createdAt: AWSDateTime!\n  updatedAt: AWSDateTime!\n}\n\ntype GuardHost @aws_cognito_user_pools {\n  name: String\n  email: AWSEmail\n  phone: String\n  building: String\n  floor: String\n  unitNumber: String\n  plate: String\n}\ntype GuardReservation @aws_cognito_user_pools {\n  id: ID!\n  guestPlate: String!\n  guestMobile: String!\n  guestEmail: AWSEmail!\n  startTime: AWSDateTime!\n  endTime: AWSDateTime!\n  createdAt: AWSDateTime!\n  host: GuardHost\n}\ntype GuardReservationConnection @aws_cognito_user_pools {\n  items: [GuardReservation!]!\n  nextToken: String\n}\ntype GuardAccount @aws_cognito_user_pools {\n  username: String!\n  email: AWSEmail!\n  name: String\n  enabled: Boolean!\n  status: String!\n}\ninput CreateGuardInput {\n  email: AWSEmail!\n  name: String\n  temporaryPassword: String!\n}\ntype Query {\n  listGuardReservations(limit: Int, nextToken: String): GuardReservationConnection! @aws_cognito_user_pools\n  listGuards: [GuardAccount!]! @aws_cognito_user_pools\n  getParkingConfig(id: ID!): ParkingConfig @aws_api_key @aws_cognito_user_pools\n  listParkingConfigs: [ParkingConfig] @aws_api_key @aws_cognito_user_pools\n  getResident(id: ID!): Resident @aws_cognito_user_pools\n  getResidentByUserId(userId: String!): Resident @aws_cognito_user_pools\n  listResidents(limit: Int, nextToken: String): ResidentConnection @aws_cognito_user_pools\n  getReservation(id: ID!): Reservation @aws_cognito_user_pools\n  listReservations(limit: Int, nextToken: String): ReservationConnection @aws_cognito_user_pools\n  checkAvailability: AvailabilityResponse @aws_api_key @aws_cognito_user_pools\n  exportResidentsCSV: String @aws_cognito_user_pools\n}\n\ntype ResidentConnection @aws_cognito_user_pools {\n  items: [Resident]\n  nextToken: String\n}\n\ntype ReservationConnection @aws_cognito_user_pools {\n  items: [Reservation]\n  nextToken: String\n}\n\ntype CSVExportResult @aws_cognito_user_pools {\n  count: Int!\n  csvData: String\n  message: String!\n  success: Boolean!\n}\n\ntype Mutation {\n  createGuard(input: CreateGuardInput!): GuardAccount! @aws_cognito_user_pools\n  setGuardEnabled(username: String!, enabled: Boolean!): GuardAccount! @aws_cognito_user_pools\n  exportResidentsCSV: CSVExportResult @aws_cognito_user_pools\n  createParkingConfig(input: CreateParkingConfigInput!): ParkingConfig @aws_cognito_user_pools\n  updateParkingConfig(input: UpdateParkingConfigInput!): ParkingConfig @aws_cognito_user_pools\n  deleteParkingConfig(id: ID!): ParkingConfig @aws_cognito_user_pools\n  createResident(input: CreateResidentInput!): Resident @aws_cognito_user_pools\n  createResidentWithCognito(input: CreateResidentWithCognitoInput!): ResidentWithCredentials @aws_cognito_user_pools\n  updateResident(input: UpdateResidentInput!): Resident @aws_cognito_user_pools\n  deleteResident(id: ID!): Resident @aws_cognito_user_pools\n  createReservation(input: CreateReservationInput!): Reservation @aws_api_key @aws_cognito_user_pools\n  updateReservation(input: UpdateReservationInput!): Reservation @aws_cognito_user_pools\n  cancelReservation(id: ID!): Reservation @aws_cognito_user_pools\n  deleteReservation(id: ID!): Reservation @aws_cognito_user_pools\n  verifyResidentCredentials(residentCode: String!, unitNumber: String!): ResidentVerificationResult @aws_api_key @aws_cognito_user_pools\n  importResidentsCSV(csvData: String!): ImportResult @aws_cognito_user_pools\n}\n\ntype ResidentVerificationResult @aws_api_key @aws_cognito_user_pools {\n  isValid: Boolean!\n  residentId: String\n  residentFloor: String\n  residentPlate: String\n  message: String\n}\n\ntype ResidentWithCredentials @aws_cognito_user_pools {\n  id: ID!\n  email: AWSEmail!\n  name: String\n  phone: String\n  building: String!\n  floor: String!\n  unitNumber: String!\n  plate: String!\n  residentCode: String!\n  userId: String!\n  householdId: String\n  tempPassword: String!\n  createdAt: AWSDateTime!\n  updatedAt: AWSDateTime!\n  message: String\n}\n\ninput CreateParkingConfigInput {\n  name: String\n  totalSpots: Int!\n  updatedBy: String\n}\n\ninput UpdateParkingConfigInput {\n  id: ID!\n  name: String\n  totalSpots: Int\n  updatedBy: String\n}\n\ninput CreateResidentInput {\n  email: AWSEmail!\n  name: String\n  phone: String\n  building: String!\n  floor: String!\n  unitNumber: String!\n  plate: String!\n}\n\ninput CreateResidentWithCognitoInput {\n  email: AWSEmail!\n  name: String\n  phone: String\n  building: String!\n  floor: String!\n  unitNumber: String!\n  plate: String!\n}\n\ninput UpdateResidentInput {\n  id: ID!\n  email: AWSEmail\n  name: String\n  phone: String\n  building: String\n  floor: String\n  unitNumber: String\n  plate: String\n}\n\ninput CreateReservationInput {\n  unitNumber: String!\n  residentId: String\n  residentCode: String!\n  residentFloor: String\n  residentPlate: String\n  guestPlate: String!\n  guestMobile: AWSPhone!\n  guestEmail: AWSEmail!\n  startTime: AWSDateTime!\n  endTime: AWSDateTime!\n}\n\ninput UpdateReservationInput {\n  id: ID!\n  endTime: AWSDateTime\n}\n\ntype AvailabilityResponse @aws_api_key @aws_cognito_user_pools {\n  available: Boolean!\n  availableSpots: Int!\n  totalSpots: Int!\n  nextAvailableTime: AWSDateTime\n  message: String!\n}\n\ntype ImportedCredential @aws_cognito_user_pools {\n  email: AWSEmail!\n  residentCode: String!\n  tempPassword: String!\n}\n\ntype ImportResult @aws_cognito_user_pools {\n  credentials: [ImportedCredential!]!\n  success: Boolean!\n  created: Int!\n  updated: Int!\n  failed: Int!\n  errors: [String]\n  message: String!\n}\n\nschema {\n  query: Query\n  mutation: Mutation\n}\n"
+      }
+    },
+    "ApiKey": {
+      "Type": "AWS::AppSync::ApiKey",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "Expires": {
+          "Ref": "ApiKeyExpires"
+        }
+      }
+    },
+    "RuntimeRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": {
+          "Fn::Sub": "parking-tenant-${TenantId}-api"
+        },
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+          }
+        ],
+        "Policies": [
+          {
+            "PolicyName": "TenantPartitionOnly",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem",
+                    "dynamodb:PutItem",
+                    "dynamodb:UpdateItem",
+                    "dynamodb:DeleteItem",
+                    "dynamodb:Query",
+                    "dynamodb:ConditionCheckItem"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${SharedDataTable}"
+                  },
+                  "Condition": {
+                    "ForAllValues:StringEquals": {
+                      "dynamodb:LeadingKeys": [
+                        {
+                          "Fn::Sub": "TENANT#${TenantId}"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "cognito-idp:AdminCreateUser",
+                    "cognito-idp:AdminAddUserToGroup",
+                    "cognito-idp:AdminDeleteUser",
+                    "cognito-idp:AdminDisableUser",
+                    "cognito-idp:AdminUpdateUserAttributes",
+                    "cognito-idp:ListUsersInGroup",
+                    "cognito-idp:AdminListGroupsForUser",
+                    "cognito-idp:AdminGetUser",
+                    "cognito-idp:AdminEnableUser",
+                    "cognito-idp:AdminUserGlobalSignOut"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "UserPool",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "ApiFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "parking-tenant-${TenantId}-api"
+        },
+        "Runtime": "nodejs22.x",
+        "Handler": "api.handler",
+        "MemorySize": 512,
+        "Timeout": 30,
+        "Role": {
+          "Fn::GetAtt": [
+            "RuntimeRole",
+            "Arn"
+          ]
+        },
+        "Code": {
+          "S3Bucket": {
+            "Ref": "CodeBucket"
+          },
+          "S3Key": {
+            "Ref": "CodeKey"
+          }
+        },
+        "Environment": {
+          "Variables": {
+            "RESIDENT_TABLE": "RESIDENT",
+            "RESERVATION_TABLE": "RESERVATION",
+            "PARKING_CONFIG_TABLE": "PARKING_CONFIG",
+            "HOUSEHOLD_TABLE": "HOUSEHOLD",
+            "RATE_LIMIT_TABLE": "RATE_LIMIT",
+            "AUDIT_LOG_TABLE": "AUDIT_LOG",
+            "TENANT_ID": {
+              "Ref": "TenantId"
+            },
+            "SHARED_DATA_TABLE": {
+              "Ref": "SharedDataTable"
+            },
+            "USER_POOL_ID": {
+              "Ref": "UserPool"
+            }
+          }
+        }
+      }
+    },
+    "AppSyncRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": {
+          "Fn::Sub": "parking-tenant-${TenantId}-appsync"
+        },
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "appsync.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "InvokeTenantApi",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "lambda:InvokeFunction",
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "ApiFunction",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "DataSource": {
+      "Type": "AWS::AppSync::DataSource",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "Name": "TenantApi",
+        "Type": "AWS_LAMBDA",
+        "ServiceRoleArn": {
+          "Fn::GetAtt": [
+            "AppSyncRole",
+            "Arn"
+          ]
+        },
+        "LambdaConfig": {
+          "LambdaFunctionArn": {
+            "Fn::GetAtt": [
+              "ApiFunction",
+              "Arn"
+            ]
+          }
+        }
+      }
+    },
+    "QuerylistGuardReservations": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Query",
+        "FieldName": "listGuardReservations",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "QuerylistGuards": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Query",
+        "FieldName": "listGuards",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "QuerygetParkingConfig": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Query",
+        "FieldName": "getParkingConfig",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "QuerylistParkingConfigs": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Query",
+        "FieldName": "listParkingConfigs",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "QuerygetResident": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Query",
+        "FieldName": "getResident",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "QuerygetResidentByUserId": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Query",
+        "FieldName": "getResidentByUserId",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "QuerylistResidents": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Query",
+        "FieldName": "listResidents",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "QuerygetReservation": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Query",
+        "FieldName": "getReservation",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "QuerylistReservations": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Query",
+        "FieldName": "listReservations",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "QuerycheckAvailability": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Query",
+        "FieldName": "checkAvailability",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "QueryexportResidentsCSV": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Query",
+        "FieldName": "exportResidentsCSV",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationcreateGuard": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "createGuard",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationsetGuardEnabled": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "setGuardEnabled",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationexportResidentsCSV": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "exportResidentsCSV",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationcreateParkingConfig": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "createParkingConfig",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationupdateParkingConfig": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "updateParkingConfig",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationdeleteParkingConfig": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "deleteParkingConfig",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationcreateResident": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "createResident",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationcreateResidentWithCognito": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "createResidentWithCognito",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationupdateResident": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "updateResident",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationdeleteResident": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "deleteResident",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationcreateReservation": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "createReservation",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationupdateReservation": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "updateReservation",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationcancelReservation": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "cancelReservation",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationdeleteReservation": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "deleteReservation",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationverifyResidentCredentials": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "verifyResidentCredentials",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    },
+    "MutationimportResidentsCSV": {
+      "Type": "AWS::AppSync::Resolver",
+      "Properties": {
+        "ApiId": {
+          "Fn::GetAtt": [
+            "Api",
+            "ApiId"
+          ]
+        },
+        "TypeName": "Mutation",
+        "FieldName": "importResidentsCSV",
+        "DataSourceName": {
+          "Fn::GetAtt": [
+            "DataSource",
+            "Name"
+          ]
+        },
+        "Kind": "UNIT",
+        "Runtime": {
+          "Name": "APPSYNC_JS",
+          "RuntimeVersion": "1.0.0"
+        },
+        "Code": "import { util } from '@aws-appsync/utils';\nexport function request(ctx) {\n  return { operation: 'Invoke', payload: { arguments: ctx.args, identity: ctx.identity, info: { fieldName: ctx.info.fieldName, parentTypeName: ctx.info.parentTypeName }, request: ctx.request } };\n}\nexport function response(ctx) {\n  if (ctx.error) util.error(ctx.error.message, ctx.error.type);\n  return ctx.result;\n}\n"
+      },
+      "DependsOn": "Schema"
+    }
+  },
+  "Outputs": {
+    "UserPoolId": {
+      "Value": {
+        "Ref": "UserPool"
+      }
+    },
+    "UserPoolClientId": {
+      "Value": {
+        "Ref": "UserPoolClient"
+      }
+    },
+    "ApiId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Api",
+          "ApiId"
+        ]
+      }
+    },
+    "ApiUrl": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Api",
+          "GraphQLUrl"
+        ]
+      }
+    },
+    "ApiKey": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ApiKey",
+          "ApiKey"
+        ]
+      }
+    },
+    "ApiKeyId": {
+      "Value": {
+        "Ref": "ApiKey"
+      }
+    },
+    "FunctionName": {
+      "Value": {
+        "Ref": "ApiFunction"
+      }
+    }
+  }
+}

@@ -1,0 +1,57 @@
+import json
+from pathlib import Path
+R=lambda n:{'Ref':n};A=lambda n,a:{'Fn::GetAtt':[n,a]};S=lambda s:{'Fn::Sub':s}
+def resource(t,p,**kw):return {'Type':t,'Properties':p,**kw}
+def assume(svc):return {'Version':'2012-10-17','Statement':[{'Effect':'Allow','Principal':{'Service':svc},'Action':'sts:AssumeRole'}]}
+def allow(actions,resources,**kw):return {'Effect':'Allow','Action':actions,'Resource':resources,**kw}
+def role(name,svc,statements):return resource('AWS::IAM::Role',{'RoleName':name,'AssumeRolePolicyDocument':assume(svc),'Policies':[{'PolicyName':'ScopedPlatformAccess','PolicyDocument':{'Version':'2012-10-17','Statement':statements}}],**({'ManagedPolicyArns':[S('arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole')]} if svc=='lambda.amazonaws.com' else {})})
+params={k:{'Type':'String'} for k in ['CodeBucket','CodeKey','FrontendKey','TenantTemplateKey']}
+res={}
+res['Registry']=resource('AWS::DynamoDB::Table',{'BillingMode':'PAY_PER_REQUEST','AttributeDefinitions':[{'AttributeName':'id','AttributeType':'S'}],'KeySchema':[{'AttributeName':'id','KeyType':'HASH'}],'PointInTimeRecoverySpecification':{'PointInTimeRecoveryEnabled':True}},DeletionPolicy='Retain',UpdateReplacePolicy='Retain')
+res['SharedData']=resource('AWS::DynamoDB::Table',{'BillingMode':'PAY_PER_REQUEST','AttributeDefinitions':[{'AttributeName':'pk','AttributeType':'S'},{'AttributeName':'sk','AttributeType':'S'}],'KeySchema':[{'AttributeName':'pk','KeyType':'HASH'},{'AttributeName':'sk','KeyType':'RANGE'}],'TimeToLiveSpecification':{'AttributeName':'ttl','Enabled':True},'PointInTimeRecoverySpecification':{'PointInTimeRecoveryEnabled':True}},DeletionPolicy='Retain',UpdateReplacePolicy='Retain')
+res['OwnerPool']=resource('AWS::Cognito::UserPool',{'UserPoolName':'parking-platform-owners','UsernameAttributes':['email'],'UsernameConfiguration':{'CaseSensitive':False},'AdminCreateUserConfig':{'AllowAdminCreateUserOnly':True},'Policies':{'PasswordPolicy':{'MinimumLength':12,'RequireUppercase':True,'RequireLowercase':True,'RequireNumbers':True,'RequireSymbols':True}},'Schema':[{'Name':'email','Required':True,'Mutable':True}]},DeletionPolicy='Retain')
+res['OwnerClient']=resource('AWS::Cognito::UserPoolClient',{'UserPoolId':R('OwnerPool'),'GenerateSecret':False,'ExplicitAuthFlows':['ALLOW_USER_SRP_AUTH','ALLOW_REFRESH_TOKEN_AUTH'],'PreventUserExistenceErrors':'ENABLED'})
+res['OwnerGroup']=resource('AWS::Cognito::UserPoolGroup',{'UserPoolId':R('OwnerPool'),'GroupName':'PLATFORM_ADMIN'})
+res['ConsoleApp']=resource('AWS::Amplify::App',{'Name':'parking-platform-console','Platform':'WEB','CustomRules':[{'Source':'/<*>','Target':'/index.html','Status':'404-200'}]})
+res['ConsoleBranch']=resource('AWS::Amplify::Branch',{'AppId':A('ConsoleApp','AppId'),'BranchName':'production','Stage':'PRODUCTION','EnableAutoBuild':False})
+account='${AWS::Partition}';region='${AWS::Region}';acct='${AWS::AccountId}'
+res['ProvisioningRole']=role('parking-platform-tenant-provisioner','cloudformation.amazonaws.com',[
+ allow(['iam:CreateRole','iam:DeleteRole','iam:GetRole','iam:PutRolePolicy','iam:DeleteRolePolicy','iam:GetRolePolicy','iam:AttachRolePolicy','iam:DetachRolePolicy','iam:TagRole','iam:UntagRole','iam:ListRolePolicies','iam:ListAttachedRolePolicies'],S('arn:${AWS::Partition}:iam::${AWS::AccountId}:role/parking-tenant-*')),
+ allow('iam:PassRole',S('arn:${AWS::Partition}:iam::${AWS::AccountId}:role/parking-tenant-*'),Condition={'StringEquals':{'iam:PassedToService':['lambda.amazonaws.com','appsync.amazonaws.com']}}),
+ allow(['lambda:CreateFunction','lambda:DeleteFunction','lambda:GetFunction','lambda:GetFunctionConfiguration','lambda:UpdateFunctionCode','lambda:UpdateFunctionConfiguration','lambda:TagResource','lambda:UntagResource','lambda:ListTags'],S('arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:parking-tenant-*')),
+ allow(['cognito-idp:CreateUserPool','cognito-idp:DeleteUserPool','cognito-idp:DescribeUserPool','cognito-idp:UpdateUserPool','cognito-idp:CreateUserPoolClient','cognito-idp:DeleteUserPoolClient','cognito-idp:DescribeUserPoolClient','cognito-idp:UpdateUserPoolClient','cognito-idp:CreateGroup','cognito-idp:GetGroup','cognito-idp:DeleteGroup','cognito-idp:UpdateGroup','cognito-idp:TagResource','cognito-idp:UntagResource'], '*'),
+ allow(['appsync:CreateGraphqlApi','appsync:DeleteGraphqlApi','appsync:GetGraphqlApi','appsync:UpdateGraphqlApi','appsync:StartSchemaCreation','appsync:GetSchemaCreationStatus','appsync:CreateApiKey','appsync:DeleteApiKey','appsync:ListApiKeys','appsync:UpdateApiKey','appsync:CreateDataSource','appsync:DeleteDataSource','appsync:GetDataSource','appsync:UpdateDataSource','appsync:CreateResolver','appsync:DeleteResolver','appsync:GetResolver','appsync:UpdateResolver','appsync:TagResource','appsync:UntagResource','appsync:ListTagsForResource'],'*'),
+ allow('s3:GetObject',S('arn:${AWS::Partition}:s3:::${CodeBucket}/parking-management/*'))])
+secretArn=S('arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:parking-platform/*')
+res['WorkerRole']=role('parking-platform-worker','lambda.amazonaws.com',[
+ allow(['dynamodb:GetItem','dynamodb:PutItem','dynamodb:UpdateItem'],A('Registry','Arn')),
+ allow('dynamodb:PutItem',A('SharedData','Arn'),Condition={'ForAllValues:StringLike':{'dynamodb:LeadingKeys':['TENANT#t-*']}}),
+ allow(['cloudformation:CreateStack','cloudformation:DescribeStacks','cloudformation:DeleteStack'],S('arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/parking-tenant-t-*/*')),
+ allow('iam:PassRole',A('ProvisioningRole','Arn'),Condition={'StringEquals':{'iam:PassedToService':'cloudformation.amazonaws.com'}}),
+ allow(['amplify:ListApps','amplify:CreateApp','amplify:TagResource','amplify:CreateBranch','amplify:GetBranch','amplify:CreateDeployment','amplify:StartDeployment','amplify:GetJob'],'*'),
+ allow(['cognito-idp:AdminGetUser','cognito-idp:AdminCreateUser','cognito-idp:AdminAddUserToGroup'],S('arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*')),
+ allow(['secretsmanager:GetSecretValue','secretsmanager:DeleteSecret'],secretArn),allow('s3:GetObject',S('arn:${AWS::Partition}:s3:::${CodeBucket}/parking-management/*'))])
+env={'PLATFORM_TABLE':R('Registry'),'SHARED_DATA_TABLE':R('SharedData'),'RELEASE_BUCKET':R('CodeBucket'),'RUNTIME_KEY':R('CodeKey'),'FRONTEND_KEY':R('FrontendKey'),'TENANT_TEMPLATE_KEY':R('TenantTemplateKey'),'PROVISIONING_ROLE_ARN':A('ProvisioningRole','Arn')}
+res['Worker']=resource('AWS::Lambda::Function',{'FunctionName':'parking-platform-worker','Runtime':'nodejs22.x','Handler':'platform-worker.handler','Role':A('WorkerRole','Arn'),'Timeout':120,'MemorySize':1024,'Code':{'S3Bucket':R('CodeBucket'),'S3Key':R('CodeKey')},'Environment':{'Variables':env}})
+res['WorkflowRole']=role('parking-platform-workflow','states.amazonaws.com',[allow('lambda:InvokeFunction',A('Worker','Arn'))])
+res['Workflow']=resource('AWS::StepFunctions::StateMachine',{'StateMachineName':'parking-platform-provisioning','RoleArn':A('WorkflowRole','Arn'),'Definition':{'StartAt':'Provision','TimeoutSeconds':2700,'States':{'Provision':{'Type':'Task','Resource':A('Worker','Arn'),'Retry':[{'ErrorEquals':['States.TaskFailed'],'IntervalSeconds':10,'MaxAttempts':3,'BackoffRate':2}],'Next':'Finished'},'Finished':{'Type':'Choice','Choices':[{'Variable':'$.done','BooleanEquals':True,'Next':'Complete'}],'Default':'Wait'},'Wait':{'Type':'Wait','Seconds':15,'Next':'Provision'},'Complete':{'Type':'Succeed'}}}})
+res['ControlRole']=role('parking-platform-control','lambda.amazonaws.com',[allow(['dynamodb:GetItem','dynamodb:PutItem','dynamodb:Scan'],A('Registry','Arn')),allow(['secretsmanager:CreateSecret','secretsmanager:DeleteSecret','secretsmanager:TagResource'],secretArn),allow('states:StartExecution',R('Workflow'))])
+res['Control']=resource('AWS::Lambda::Function',{'FunctionName':'parking-platform-control','Runtime':'nodejs22.x','Handler':'platform-control.handler','Role':A('ControlRole','Arn'),'Timeout':30,'MemorySize':256,'Code':{'S3Bucket':R('CodeBucket'),'S3Key':R('CodeKey')},'Environment':{'Variables':{'PLATFORM_TABLE':R('Registry'),'WORKFLOW_ARN':R('Workflow')}}})
+res['ControlApi']=resource('AWS::ApiGatewayV2::Api',{'Name':'parking-platform-control','ProtocolType':'HTTP','CorsConfiguration':{'AllowOrigins':[S('https://production.${ConsoleApp.DefaultDomain}')],'AllowHeaders':['authorization','content-type'],'AllowMethods':['GET','POST','OPTIONS']}})
+res['Authorizer']=resource('AWS::ApiGatewayV2::Authorizer',{'ApiId':R('ControlApi'),'AuthorizerType':'JWT','Name':'PlatformOwners','IdentitySource':['$request.header.Authorization'],'JwtConfiguration':{'Audience':[R('OwnerClient')],'Issuer':S('https://cognito-idp.${AWS::Region}.amazonaws.com/${OwnerPool}')}})
+res['Integration']=resource('AWS::ApiGatewayV2::Integration',{'ApiId':R('ControlApi'),'IntegrationType':'AWS_PROXY','IntegrationUri':A('Control','Arn'),'PayloadFormatVersion':'2.0'})
+res['Route']=resource('AWS::ApiGatewayV2::Route',{'ApiId':R('ControlApi'),'RouteKey':'$default','AuthorizationType':'JWT','AuthorizerId':R('Authorizer'),'Target':S('integrations/${Integration}')})
+res['PreflightRoute']=resource('AWS::ApiGatewayV2::Route',{'ApiId':R('ControlApi'),'RouteKey':'OPTIONS /{proxy+}','AuthorizationType':'NONE','Target':S('integrations/${Integration}')})
+res['ApiStage']=resource('AWS::ApiGatewayV2::Stage',{'ApiId':R('ControlApi'),'StageName':'$default','AutoDeploy':True})
+res['InvokePermission']=resource('AWS::Lambda::Permission',{'Action':'lambda:InvokeFunction','FunctionName':R('Control'),'Principal':'apigateway.amazonaws.com','SourceArn':S('arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ControlApi}/*')})
+
+res['MaintenanceRole']=role('parking-platform-maintenance','lambda.amazonaws.com',[
+ allow(['dynamodb:Scan','dynamodb:UpdateItem'],A('Registry','Arn')),
+ allow('states:DescribeExecution',S('arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:execution:parking-platform-provisioning:*')),
+ allow('appsync:UpdateApiKey',S('arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/*'))])
+res['Maintenance']=resource('AWS::Lambda::Function',{'FunctionName':'parking-platform-maintenance','Runtime':'nodejs22.x','Handler':'platform-maintenance.handler','Role':A('MaintenanceRole','Arn'),'Timeout':120,'MemorySize':256,'Code':{'S3Bucket':R('CodeBucket'),'S3Key':R('CodeKey')},'Environment':{'Variables':{'PLATFORM_TABLE':R('Registry'),'WORKFLOW_ARN':R('Workflow')}}})
+res['MaintenanceSchedule']=resource('AWS::Events::Rule',{'ScheduleExpression':'rate(5 minutes)','State':'ENABLED','Targets':[{'Arn':A('Maintenance','Arn'),'Id':'Maintenance'}]})
+res['MaintenancePermission']=resource('AWS::Lambda::Permission',{'Action':'lambda:InvokeFunction','FunctionName':R('Maintenance'),'Principal':'events.amazonaws.com','SourceArn':A('MaintenanceSchedule','Arn')})
+
+out={'RegistryTable':R('Registry'),'SharedDataTable':R('SharedData'),'OwnerUserPoolId':R('OwnerPool'),'OwnerClientId':R('OwnerClient'),'ConsoleAppId':A('ConsoleApp','AppId'),'ConsoleUrl':S('https://production.${ConsoleApp.DefaultDomain}'),'ControlApiUrl':A('ControlApi','ApiEndpoint'),'WorkerFunction':R('Worker')}
+Path('platform/control-stack.json').write_text(json.dumps({'AWSTemplateFormatVersion':'2010-09-09','Description':'Parking sales console and tenant provisioning control plane','Parameters':params,'Resources':res,'Outputs':{k:{'Value':v} for k,v in out.items()}},indent=2))

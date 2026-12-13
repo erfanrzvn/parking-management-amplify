@@ -1,0 +1,145 @@
+/* Shared application layout. Root-scoped selectors keep lazy-loaded vendor
+   styles and legacy generic selectors from changing the page geometry. */
+#root { min-width: 0; }
+#root :is(button,input,select,textarea) { font-family: inherit; }
+#root :is(button,a,input,select,textarea):focus-visible { outline: 3px solid #a5b4fc; outline-offset: 3px; }
+#root :is(h1,h2,h3,p,dd,a) { overflow-wrap: anywhere; }
+#root :is(button,.btn-primary,.btn-secondary) { min-height: 44px; line-height: 1.35; }
+#root :is(.admin-dashboard,.resident-panel) { width: 100%; max-width: 1320px; margin-inline: auto; padding: 32px; }
+#root .header-content { width: 100%; max-width: 1320px; padding: 18px 32px; gap: 20px; }
+#root .header-content h1 { font-size: 22px; line-height: 1.3; }
+#root .header-content p { color: #aab8cf; font-size: 13px; margin-top: 4px; }
+#root .header-content > div { min-width: 0; }
+#root .btn-signout { flex: 0 0 auto; padding: 10px 18px; }
+#root .dashboard-header { margin-bottom: 24px; gap: 16px; }
+#root .dashboard-header h1 { font-size: clamp(24px, 3vw, 32px); line-height: 1.25; }
+#root .dashboard-header p { color: #b6c3d6; margin-top: 8px; max-width: 66ch; font-size: 15px; }
+#root .form-group { margin: 0; gap: 7px; min-width: 0; }
+#root .form-group label { font-size: 13px; font-weight: 600; line-height: 1.5; text-transform: none; letter-spacing: 0; }
+#root .form-group :is(input,select,textarea) { min-height: 48px; border: 1px solid #51617b; border-radius: 9px; padding: 11px 13px; font-size: 16px; line-height: 1.4; background: #152034; color: #f1f5f9; }
+#root .form-group small { font-size: 12px; line-height: 1.5; margin: 0; color: #b3c0d3; }
+#root :is(.form,.login-form,.reservation-form) { gap: 20px; }
+#root .form-row { gap: 18px; align-items: start; }
+#root .form-section { padding: 24px; border-radius: 14px; background: #1e293b; border: 1px solid #39475d; }
+#root .form-section > .form-group + .form-group,
+#root .form-section > .form-row + .form-row,
+#root .form-section > .form-group + .form-row { margin-top: 18px; }
+#root .form-section h3 { font-size: 17px; line-height: 1.4; margin-bottom: 20px; }
+#root .hint { font-size: 13px; line-height: 1.6; color: #b3c0d3; }
+#root .login-page { min-height: 100svh; height: auto; padding: 32px 16px; align-items: center; overflow: visible; }
+#root .login-gradient { background: radial-gradient(ellipse at 20% 0%, #333b72, transparent 65%), #101827; }
+#root .login-pattern { opacity: .3; animation: none; }
+#root .login-container { max-width: 440px; padding: 0; }
+#root .login-card { border-radius: 18px; padding: 32px; box-shadow: 0 20px 60px #0003; }
+#root .login-header { margin-bottom: 28px; }
+#root .login-icon { width: 52px; height: 52px; display: inline-grid; place-items: center; font-size: 26px; border-radius: 14px; background: #373886; color: #fff; animation: none; margin-bottom: 16px; }
+#root .login-header h1 { font-size: 27px; line-height: 1.25; }
+#root .login-header p { font-size: 14px; line-height: 1.6; margin-top: 9px; }
+#root .btn-login-submit { margin: 4px 0 0; padding: 13px 18px; font-size: 15px; border-radius: 9px; box-shadow: none; }
+#root .back-button { position: static; margin-bottom: 16px; }
+#root .guest-reservation { min-height: 100svh; padding: 32px 20px; background: #101827; }
+#root .reservation-container { width: 100%; max-width: 780px; padding: 32px; border-radius: 18px; box-shadow: none; }
+#root .reservation-header { margin-bottom: 28px; }
+#root .header-icon { font-size: 36px; margin-bottom: 12px; animation: none; }
+#root .reservation-header h1 { font-size: clamp(24px, 3.5vw, 32px); line-height: 1.25; }
+#root .header-subtitle { font-size: 15px; line-height: 1.6; margin: 10px auto 16px; }
+#root .btn-staff-login { padding: 10px 16px; font-size: 14px; border-width: 1px; border-radius: 9px; }
+#root .label-icon { font-size: 15px; }
+#root .time-picker-container { padding: 16px; border-radius: 10px; }
+#root .time-picker-input { min-height: 52px; font-size: 24px; text-align: center; }
+#root .duration-display { display: flex; flex-direction: row; align-items: center; justify-content: start; gap: 12px; padding: 16px; margin-top: 20px; border-radius: 10px; text-align: left; }
+#root .duration-icon { font-size: 25px; }
+#root .duration-content { align-items: start; gap: 3px; }
+#root .duration-label { font-size: 11px; }
+#root .duration-value { font-size: 19px; }
+#root .parking-card { min-width: 0; padding: 20px; border-radius: 12px; }
+#root .parking-card-header { display: block; }
+#root .parking-card-header h3 { font-size: 18px; margin-bottom: 14px; }
+#root .parking-card-actions { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 18px; gap: 12px; }
+#root .parking-card-actions .btn-delete { width: 44px; padding: 10px; flex: 0 0 44px; }
+#root .parking-stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+#root .parking-stat { min-width: 0; }
+#root .parking-stat:first-child { grid-column: 1 / -1; }
+#root .spot-controls { gap: 16px; }
+#root .stat-card { padding: 18px; border-radius: 12px; gap: 12px; }
+#root .stat-value { font-size: 28px; line-height: 1.25; }
+#root .stat-icon { font-size: 26px; }
+#root .stat-label { font-size: 11px; line-height: 1.5; }
+#root .tabs { gap: 8px; padding: 6px; border-radius: 12px; flex-wrap: wrap; }
+#root .tab { flex: 1 1 160px; min-width: 0; white-space: normal; border-radius: 8px; font-size: 13px; padding: 12px; }
+#root .tab-content { padding: 24px; border-radius: 14px; }
+#root .section-header { gap: 12px; margin-bottom: 20px; }
+#root .section-header h2 { font-size: 20px; line-height: 1.4; }
+#root .section-header .header-actions button { padding: 11px 12px; font-size: 13px; line-height: 1.4; }
+#root .info-card { border-radius: 14px; }
+#root .guard-panel .info-grid { grid-template-columns: repeat(auto-fit,minmax(min(230px,100%),1fr)) !important; }
+#root .guard-panel .info-grid > div { min-width: 0; overflow-wrap: anywhere; }
+#root .platform-layout { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: start; gap: 24px; }
+#root .platform-console .form-section { max-width: none; margin: 0; }
+#root .platform-console .form-section h2 { font-size: 20px; line-height: 1.4; margin: 0 0 8px; }
+#root .platform-console .form-section > .hint { margin-bottom: 24px; }
+#root .platform-console .form-row { grid-template-columns: minmax(0,1fr); }
+#root .platform-console .form > .hint { margin-top: -6px; }
+#root .platform-console .form > button { width: 100%; border-radius: 9px; font-size: 15px; }
+#root .platform-buildings { grid-template-columns: minmax(0,1fr); gap: 16px; }
+#root .platform-buildings .info-card { padding: 24px; background: #1e293b; border: 1px solid #39475d; box-shadow: none; }
+#root .platform-buildings .section-header { align-items: start; flex-direction: row; }
+#root .platform-buildings .section-header h2 { flex: 1 1 180px; margin: 0; font-size: 19px; text-align: left; }
+#root .platform-buildings .section-header strong { font-size: 11px; letter-spacing: .04em; padding: 5px 9px; border-radius: 6px; background: #28403d; color: #a7f3d0; }
+#root .platform-buildings .info-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px 16px; margin: 0; }
+#root .platform-buildings .info-item { padding: 0; background: none; border: 0; min-width: 0; gap: 5px; }
+#root .platform-buildings dt { font-size: 12px; color: #aab8cf; }
+#root .platform-buildings dd { margin: 0; font-size: 14px; font-weight: 500; }
+#root .platform-buildings a { display: flex; width: fit-content; align-items: center; padding: 11px 16px; font-size: 14px; border-radius: 9px; margin-top: 24px; }
+#root .platform-buildings .empty-state { padding: 48px 24px; border: 1px dashed #51617b; border-radius: 14px; font-size: 15px; color: #b3c0d3; }
+@media (max-width: 1000px) {
+ #root .platform-layout { grid-template-columns: minmax(0,1fr); }
+ #root .platform-console .form-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
+ #root .platform-buildings { grid-template-columns: repeat(2,minmax(0,1fr)); }
+ #root .platform-buildings .info-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 768px) {
+ #root :is(.admin-dashboard,.resident-panel) { padding: 20px 16px; }
+ #root .header-content { padding: 16px; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 12px; }
+ #root .header-content h1 { font-size: 18px; }
+ #root .header-content > div:first-child { flex: 1 1 180px; }
+ #root .header-actions { flex-wrap: wrap; min-width: 0; }
+ #root .form-row, #root .platform-console .form-row { grid-template-columns: minmax(0,1fr); }
+ #root .platform-buildings { grid-template-columns: minmax(0,1fr); }
+ #root .platform-buildings .info-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+ #root .tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
+ #root .tabs > .tab:last-child:nth-child(odd) { grid-column: 1 / -1; }
+ #root .tab-content { padding: 16px; }
+ #root .section-header .header-actions { display: grid; width: 100%; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+ #root .section-header .header-actions > * { flex: initial; min-width: 0; width: 100%; margin: 0; }
+ #root .section-header .header-actions > .btn-create-parking { grid-column: 1 / -1; }
+ #root .stats-grid { gap: 12px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+ #root .stat-card { padding: 14px; }
+ #root .stat-icon { display: none; }
+ #root .stat-value { font-size: 25px; }
+ #root .reservation-container { padding: 24px 20px; }
+ #root .guest-reservation { padding: 16px; }
+ #root .form-section { padding: 20px; }
+ #root .reservations-table td { grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr); font-size: 13px; gap: 12px; }
+ #root .reservations-table td .action-buttons { justify-content: start; }
+ #root .modal-content { max-height: calc(100dvh - 24px); padding: 20px; border-radius: 14px; }
+}
+@media (max-width: 420px) {
+ #root .login-page { padding: 20px 16px; }
+ #root .login-card { padding: 24px 20px; }
+ #root .login-header h1 { font-size: 24px; }
+ #root .guest-reservation { padding: 0; }
+ #root .reservation-container { border: 0; border-radius: 0; padding: 24px 16px; }
+ #root .form-section { padding: 16px; }
+ #root .platform-buildings .info-card { padding: 20px; }
+ #root .platform-buildings .info-grid { grid-template-columns: minmax(0,1fr); gap: 14px; }
+ #root .platform-buildings a { width: 100%; justify-content: center; }
+ #root .info-modal-body .info-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-height: 620px) {
+ #root .login-page { align-items: start; }
+ #root .login-card { padding-block: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+ #root *, #root *::before, #root *::after { animation: none !important; transition: none !important; }
+}

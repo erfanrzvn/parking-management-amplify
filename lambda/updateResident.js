@@ -6,7 +6,7 @@ const { CognitoIdentityProviderClient, AdminUpdateUserAttributesCommand } = requ
 const { logAction } = require('./auditLogger');
 
 const dynamoClient = new DynamoDBClient({});
-const docClient = DynamoDBDocumentClient.from(dynamoClient);
+const docClient = require('./database').createDocumentClient();
 const cognitoClient = new CognitoIdentityProviderClient({});
 
 const USER_POOL_ID = process.env.USER_POOL_ID || 'ca-central-1_dBeo5yZXq';

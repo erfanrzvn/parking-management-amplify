@@ -3,10 +3,12 @@ import { signIn, confirmSignIn } from 'aws-amplify/auth';
 
 interface LoginPageProps {
   onLoginSuccess: () => void;
-  onBack: () => void;
+  onBack?: () => void;
+  title?: string;
+  subtitle?: string;
 }
 
-export default function LoginPage({ onLoginSuccess, onBack }: LoginPageProps) {
+export default function LoginPage({ onLoginSuccess, onBack, title = 'Welcome Back', subtitle = 'Sign in to access your dashboard' }: LoginPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -60,15 +62,15 @@ export default function LoginPage({ onLoginSuccess, onBack }: LoginPageProps) {
       </div>
 
       <div className="login-container">
-        <button className="back-button" onClick={onBack}>
+        {onBack && <button className="back-button" onClick={onBack}>
           ← Back to Home
-        </button>
+        </button>}
 
         <div className="login-card">
           <div className="login-header">
-            <div className="login-icon">🅿️</div>
-            <h1>Welcome Back</h1>
-            <p>Sign in to access your dashboard</p>
+            <div className="login-icon" aria-hidden="true">P</div>
+            <h1>{title}</h1>
+            <p>{subtitle}</p>
           </div>
 
           <form onSubmit={handleSubmit} className="login-form">

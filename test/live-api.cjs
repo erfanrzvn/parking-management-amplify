@@ -9,7 +9,8 @@ const local = createRequire(path.resolve(__dirname, '../lambda/api.js'));
 const cognitoSDK = local('@aws-sdk/client-cognito-identity-provider');
 const { DynamoDBClient, DescribeTableCommand } = local('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, DeleteCommand, ScanCommand } = local('@aws-sdk/lib-dynamodb');
-const outputs = require('../amplify_outputs.json');
+const tenantConfig = process.env.TEST_TENANT_CONFIG ? JSON.parse(fs.readFileSync(process.env.TEST_TENANT_CONFIG, 'utf8')) : null;
+const outputs = tenantConfig ? tenantConfig.outputs : require('../amplify_outputs.json');
 if (process.env.TEST_API_CONFIG) {
   const testApi = JSON.parse(fs.readFileSync(process.env.TEST_API_CONFIG, 'utf8').replace(/^\uFEFF/, ''));
   outputs.data.url = testApi.url;
@@ -17,12 +18,14 @@ if (process.env.TEST_API_CONFIG) {
 }
 const region = outputs.data.aws_region, pool = outputs.auth.user_pool_id;
 const cognito = new cognitoSDK.CognitoIdentityProviderClient({ region });
-const db = DynamoDBDocumentClient.from(new DynamoDBClient({ region }));
+const baseDb = DynamoDBDocumentClient.from(new DynamoDBClient({ region }));
+const db = tenantConfig ? require('../lambda/database').scopedClient(baseDb, {tenantId:tenantConfig.tenant.id,tableName:process.env.SHARED_DATA_TABLE,tables:{RESIDENT:'Resident',RESERVATION:'Reservation',PARKING_CONFIG:'ParkingConfig',HOUSEHOLD:process.env.HOUSEHOLD_TABLE,AUDIT_LOG:'AuditLog',RATE_LIMIT:'RateLimit'}}) : baseDb;
 const suffix = `${Date.now()}${randomBytes(3).toString('hex')}`;
+const fixtureIp = `198.18.${[...randomBytes(2)].join('.')}`;
 const fixture = { users: [], Resident: [], Reservation: [], ParkingConfig: [], registry: [] };
 const passed = [], coverage = new Set();
-const reportPath = path.resolve(__dirname, '../build/live-api-report.json');
-const fixturePath = path.resolve(__dirname, '../build/live-api-fixtures.json');
+const reportPath = path.resolve(process.env.TEST_OUTPUT_DIRECTORY || path.resolve(__dirname, '../build'), 'live-api-report.json');
+const fixturePath = path.resolve(process.env.TEST_OUTPUT_DIRECTORY || path.resolve(__dirname, '../build'), 'live-api-fixtures.json');
 const persist = () => fs.writeFileSync(fixturePath, JSON.stringify(fixture, null, 2));
 let failure;
 async function gql(query, variables = {}, token) {
@@ -37,7 +40,7 @@ async function gql(query, variables = {}, token) {
       rootValue[field] = async (args, context, info) => {
         const payload = { arguments: args, info: { fieldName: info.fieldName, parentTypeName: info.parentType.name },
           identity: claims ? { sub: claims.sub, username: claims['cognito:username'], claims } : null,
-          request: { headers: { 'x-forwarded-for': '192.0.2.1' } } };
+          request: { headers: { 'x-forwarded-for': fixtureIp } } };
         const result = await client.send(new InvokeCommand({ FunctionName: process.env.TEST_LAMBDA_FUNCTION, Payload: Buffer.from(JSON.stringify(payload)) }));
         const body = JSON.parse(Buffer.from(result.Payload).toString());
         if (result.FunctionError) throw new Error(body.errorMessage);
@@ -181,7 +184,7 @@ async function main() {
   }
   await step('guard sees active vehicle and host details with no write access', async () => {
     const row=(await guardRows()).find(r=>r.id===reservation.id);
-    assert.ok(row);assert.equal(row.host.email,first.email);assert.equal(row.host.unitNumber,'1');
+    assert.ok(row);assert.equal(row.host.email,reservation.residentId===first.id?first.email:second.email);assert.equal(row.host.unitNumber,'1');
     await assert.rejects(gql(guardQuery,{},residentToken),/authorized/i);
     await assert.rejects(gql(guardQuery),/authorized/i);
     coverage.add('Query.listGuardReservations');
@@ -272,7 +275,7 @@ async function cleanup() {
     catch (error) { errors.push(`Registry: ${error.name}`); }
   }
   // AuditLog may have a composite key; remove only events for this run's IDs.
-  const auditKeys = (await db.send(new DescribeTableCommand({ TableName: 'AuditLog' }))).Table.KeySchema.map(k => k.AttributeName);
+  const auditKeys = tenantConfig ? ['id'] : (await db.send(new DescribeTableCommand({ TableName: 'AuditLog' }))).Table.KeySchema.map(k => k.AttributeName);
   const resourceIds = new Set([...fixture.Resident, ...fixture.Reservation, ...fixture.ParkingConfig]);
   ExclusiveStartKey = undefined;
   do {
@@ -285,7 +288,7 @@ async function cleanup() {
   } while (ExclusiveStartKey);
   return errors;
 }
-(async () => {
+exports.completion = (async () => {
   let cleanupErrors = [];
   try { await main(); }
   catch (error) { failure = `${error.name}: ${error.message}`; console.error('FAIL', failure); }
@@ -294,4 +297,5 @@ async function cleanup() {
   fs.writeFileSync(reportPath, JSON.stringify({ mode: process.env.TEST_LAMBDA_FUNCTION ? 'AWS Lambda + local GraphQL executor' : 'AWS AppSync', time: new Date().toISOString(), passed, coverage: [...coverage].sort(), failure: failure || null, cleanupErrors }, null, 2));
   console.log(JSON.stringify({ passed: passed.length, apiOperations: coverage.size, cleanupErrors }));
   if (failure || cleanupErrors.length) process.exitCode = 1;
+  return JSON.parse(fs.readFileSync(reportPath, 'utf8'));
 })();

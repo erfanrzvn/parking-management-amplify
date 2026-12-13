@@ -4,7 +4,7 @@ const { DynamoDBDocumentClient, GetCommand, ScanCommand } = require('@aws-sdk/li
 const { isAdmin, isGuard, requireAdmin } = require('./access');
 const { normalize, scanAll } = require('./households');
 const { withReservationLock } = require('./reservationStore');
-const client = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
+const client = require('./database').createDocumentClient();
 const table = kind => process.env[`${kind}_TABLE`] || ({ RESIDENT: 'Resident', RESERVATION: 'Reservation', PARKING_CONFIG: 'ParkingConfig' })[kind];
 const all = kind => scanAll(client, { TableName: table(kind), ConsistentRead: true });
 const active = (r, now = Date.now()) => !r.deletedAt && String(r.status).toUpperCase() !== 'CANCELLED' && Date.parse(r.endTime) > now;
