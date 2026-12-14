@@ -33,14 +33,17 @@ export const signIn=async()=>({nextStep:{signInStep:'CONFIRM_SIGN_IN_WITH_NEW_PA
 export const confirmSignIn=async()=>({isSignedIn:true});
 `;
 const server = await createServer({
+  optimizeDeps:{include:['html5-qrcode','qrcode.react']},
   server: { host:'127.0.0.1',port:5174,strictPort:true },
   plugins:[{name:'isolated-layout-fixtures',enforce:'pre',
     resolveId(id){
+      if(id==='/qr-test-decode') return '\0qr-test-decode';
       if(id.endsWith('/lib/graphql')) return '\0layout-data';
       if(id==='aws-amplify/auth') return '\0layout-auth';
       if(id==='aws-amplify/api') return '\0layout-api';
     },
     load(id){
+      if(id==='\0qr-test-decode') return `import {Html5Qrcode} from 'html5-qrcode';export async function decode(data){const div=document.createElement('div');div.id='test-qr-reader';document.body.appendChild(div);const reader=new Html5Qrcode(div.id);try{return await reader.scanFile(new File([await(await fetch(data)).blob()],'qr.png',{type:'image/png'}),false);}finally{reader.clear();div.remove();}}`;
       if(id==='\0layout-data') return fixtures;
       if(id==='\0layout-auth') return auth;
       if(id==='\0layout-api') return fixtures + `
@@ -88,6 +91,11 @@ try {
     }
     await page.goto('http://127.0.0.1:5174');
     await page.getByLabel('Resident Code').waitFor();
+    if(width===375){
+      await page.route('**/parking-config.json',route=>route.fulfill({status:503,body:'Not ready'}));
+      await page.reload();await page.getByRole('button',{name:'Retry connection',exact:true}).waitFor();await check('configuration-retry');
+      await page.unroute('**/parking-config.json');await page.getByRole('button',{name:'Retry connection',exact:true}).click();await page.getByLabel('Resident Code').waitFor();
+    }
     await check('guest');
     await page.getByLabel('Resident Code').fill('AB');
     await page.getByText('Code must be exactly 6 characters').waitFor();
@@ -155,6 +163,27 @@ try {
     page.once('dialog',dialog=>dialog.accept());
     await page.getByRole('button',{name:'Disable access'}).click();
     await page.getByRole('button',{name:'Enable access'}).waitFor();
+    await page.getByRole('button',{name:'Entrance QR & Poster',exact:true}).click();
+    await page.getByLabel('Building / parking name').fill('North Building · Visitor Parking');
+    await check('parking-poster');
+    if(width===375||width===1440){
+      const qr=await page.locator('.poster-preview svg svg').screenshot();
+      const decoded=await page.evaluate(async data=>(await import('/qr-test-decode')).decode(data),'data:image/png;base64,'+qr.toString('base64'));
+      assert.equal(decoded,'http://127.0.0.1:5174/?view=guest');
+      const download=page.waitForEvent('download');await page.getByRole('button',{name:'Download poster (SVG)',exact:true}).click();
+      await (await download).saveAs(`${out}/${width}-parking-poster.svg`);
+      await page.emulateMedia({media:'print'});
+      await page.pdf({path:`${out}/${width}-parking-poster.pdf`,preferCSSPageSize:true,printBackground:true});
+      assert.equal((fs.readFileSync(`${out}/${width}-parking-poster.pdf`,'latin1').match(/\/Type \/Page\b/g)||[]).length,1,'Poster prints on one page');
+      await page.emulateMedia({media:'screen'});
+      await page.getByLabel('Building logo').setInputFiles({name:'invalid.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg/>')});
+      await page.getByRole('alert').filter({hasText:'Choose a PNG'}).waitFor();
+      await page.getByLabel('Building logo').setInputFiles({name:'logo.png',mimeType:'image/png',buffer:qr});
+      await page.getByRole('button',{name:'Remove logo',exact:true}).waitFor();
+      await page.getByRole('button',{name:'Remove logo',exact:true}).click();
+      await page.goto('http://127.0.0.1:5174/?role=ADMIN&view=guest');
+      await page.getByLabel('Resident Code').waitFor();assert.equal(await page.getByRole('button',{name:'Entrance QR & Poster',exact:true}).count(),0);
+    }
     await page.goto('http://127.0.0.1:5174/?role=GUARD');
     await page.getByRole('heading',{name:/GUEST-123/}).waitFor();
     await check('guard');

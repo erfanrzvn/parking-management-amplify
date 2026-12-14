@@ -24,13 +24,19 @@ async function run(){try{
  await page.setViewportSize({width:1440,height:900});await fill(fixture.slug);await page.getByRole('button',{name:'Create building instance',exact:true}).click();await page.getByRole('alert').waitFor();await shot(page,'1440-duplicate-rejected');
  let current;
  for(let i=0;i<40;i++){current=await row();console.log('Provisioning '+current.status+' '+current.stage);if(current.status==='READY')break;if(current.status==='ERROR')throw new Error(current.error);await sleep(15000);}
- assert.equal(current.status,'READY','Building did not finish provisioning');fixture.url=current.url;fixture.appId=current.appId;fs.writeFileSync(out+'/fixture.json',JSON.stringify(fixture));
+ assert.equal(current.status,'READY','Building did not finish provisioning');assert.equal(current.healthPasses,2,'Hosting must pass two consecutive checks');fixture.url=current.url;fixture.appId=current.appId;fixture.healthPasses=current.healthPasses;fs.writeFileSync(out+'/fixture.json',JSON.stringify(fixture));
+ await identity.send(new cog.AdminSetUserPasswordCommand({UserPoolId:current.infrastructure.UserPoolId,Username:`ui-building-${suffix}@example.com`,Password:password,Permanent:true}));
  const link=page.getByRole('link',{name:'Open building website',exact:true});await link.waitFor();
  for(const width of [375,1440]){
   await page.setViewportSize({width,height:900});await shot(page,`${width}-ready-building`);
   const popupPromise=page.waitForEvent('popup');await link.click();const popup=await popupPromise;
   for(let attempt=0;attempt<3;attempt++){try{await popup.getByLabel('Resident Code').waitFor({timeout:60000});break;}catch(e){if(attempt===2)throw e;console.log('Waiting for new Amplify hostname');await popup.goto(current.url,{waitUntil:'domcontentloaded',timeout:60000}).catch(()=>{});}}
-  await popup.setViewportSize({width,height:900});await shot(popup,`${width}-open-building`);await popup.close();
+  await popup.setViewportSize({width,height:900});await shot(popup,`${width}-open-building`);
+  await popup.getByRole('button',{name:'Staff Login',exact:false}).click();await popup.getByLabel('Email Address',{exact:true}).fill(`ui-building-${suffix}@example.com`);await popup.getByLabel('Password',{exact:true}).fill(password);await popup.getByRole('button',{name:'Sign In',exact:false}).click();
+  await popup.getByRole('button',{name:'Entrance QR & Poster',exact:true}).click();
+  assert.equal(await popup.getByLabel('Building / parking name').inputValue(),fixture.name);
+  assert.equal(await popup.locator('.poster-link a').getAttribute('href'),current.url+'/?view=guest');await shot(popup,`${width}-tenant-qr`);
+  await popup.getByRole('button',{name:'Sign Out',exact:true}).click();await popup.close();
  }
  await page.getByRole('button',{name:'Sign out',exact:true}).click();await page.getByLabel('Email Address',{exact:true}).waitFor();checks.push('owner-signout');
  }catch(error){failure=error.message;console.error('WORKFLOW FAILURE',error.message);if(browser)for(const context of browser.contexts())for(const page of context.pages())await page.screenshot({path:out+'/failure.png'}).catch(()=>{});throw error;

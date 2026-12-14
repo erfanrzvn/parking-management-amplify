@@ -140,6 +140,14 @@ async function main(){
    await page.locator('.modal-content').waitFor();await shot(page,`${width}-resident-form`);
    await page.locator('.modal-content .btn-cancel').click();
    if(process.env.UI_MUTATIONS==='1')await actions(page,width,context);
+   await page.getByRole('button',{name:'Entrance QR & Poster',exact:true}).click();
+   await page.getByLabel('Building / parking name').fill('Guest Parking');
+   const guestLink=page.locator('.poster-link a');assert.equal(await guestLink.getAttribute('href'),new URL('/?view=guest',base).href);
+   await shot(page,`${width}-live-entrance-poster`);
+   const posterDownload=page.waitForEvent('download');await page.getByRole('button',{name:'Download poster (SVG)',exact:true}).click();
+   await (await posterDownload).saveAs(`${out}/${width}-entrance-poster.svg`);
+   await page.emulateMedia({media:'print'});await page.pdf({path:`${out}/${width}-entrance-poster.pdf`,preferCSSPageSize:true,printBackground:true});await page.emulateMedia({media:'screen'});
+   checks.push(`${width}-live-poster-svg-pdf`);
    await page.getByRole('button',{name:'Sign Out',exact:false}).click();
    checks.push(`${width}-admin-modal-cancel-signout`);await context.close();
   }

@@ -1,6 +1,7 @@
 const d=require('@aws-sdk/lib-dynamodb');const {DynamoDBClient}=require('@aws-sdk/client-dynamodb');
 const cf=require('@aws-sdk/client-cloudformation'),amp=require('@aws-sdk/client-amplify'),s3=require('@aws-sdk/client-s3'),cog=require('@aws-sdk/client-cognito-identity-provider'),sm=require('@aws-sdk/client-secrets-manager');
 const {unzipSync,zipSync,strToU8}=require('fflate');
+const {checkHosting}=require('./hosting-health');
 const db=d.DynamoDBDocumentClient.from(new DynamoDBClient({}),{marshallOptions:{removeUndefinedValues:true}});
 const cfn=new cf.CloudFormationClient({}),hosting=new amp.AmplifyClient({}),storage=new s3.S3Client({}),identity=new cog.CognitoIdentityProviderClient({}),secrets=new sm.SecretsManagerClient({});
 const table=()=>process.env.PLATFORM_TABLE;
@@ -67,8 +68,16 @@ exports.handler=async event=>{
   }
   if(row.stage==='WAIT_HOSTING'){
    const job=(await call(hosting,amp.GetJobCommand,{appId:row.appId,branchName:'production',jobId:row.jobId})).job;
-   if(job.summary.status==='SUCCEED')await save({status:'READY',stage:'READY',readyAt:new Date().toISOString()});
+   if(job.summary.status==='SUCCEED')await save({stage:'VERIFY_WEBSITE',healthAttempts:0,healthPasses:0});
    else if(['FAILED','CANCELLED'].includes(job.summary.status)){await save({stage:'DEPLOY_APP'});throw new Error('Hosting deployment failed');}
+   return result();
+  }
+  if(row.stage==='VERIFY_WEBSITE'){
+   const health=await checkHosting(row);
+   const healthAttempts=(row.healthAttempts||0)+1,healthPasses=health.ok?(row.healthPasses||0)+1:0;
+   if(healthPasses>=2)await save({status:'READY',stage:'READY',readyAt:new Date().toISOString(),healthAttempts,healthPasses,healthMessage:null});
+   else if(healthAttempts>=24)await save({status:'ERROR',healthAttempts,healthPasses,error:'The website is not reachable yet. Retry the website check in a few minutes; your building has been preserved.'});
+   else await save({healthAttempts,healthPasses,healthMessage:health.ok?'Confirming website availability':health.reason});
    return result();
   }
   throw new Error('Unknown provisioning stage');

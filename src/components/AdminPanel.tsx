@@ -1,4 +1,5 @@
 import GuardManagement from './GuardManagement';
+import ParkingPoster from './ParkingPoster';
 import { useState, useEffect } from 'react';
 import { listParkingConfigs, createParkingConfig, deleteParkingConfig, listReservations, listResidents, updateResident, deleteResident, cancelReservation } from '../lib/graphql';
 import { generateClient } from 'aws-amplify/api';
@@ -7,6 +8,7 @@ const graphqlClient = generateClient({ authMode: 'userPool' });
 
 interface AdminPanelProps {
   user: any;
+  buildingName?: string;
 }
 
 interface Parking {
@@ -46,7 +48,7 @@ interface Reservation {
   deletedAt?: string;
 }
 
-export default function AdminPanel({ user }: AdminPanelProps) {
+export default function AdminPanel({ user, buildingName }: AdminPanelProps) {
   const [parkings, setParkings] = useState<Parking[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [residents, setResidents] = useState<Resident[]>([]);
@@ -58,7 +60,7 @@ export default function AdminPanel({ user }: AdminPanelProps) {
   const [showAddTimeModal, setShowAddTimeModal] = useState(false);
   const [selectedReservation, setSelectedReservation] = useState<Reservation | null>(null);
   const [additionalHours, setAdditionalHours] = useState<number>(1);
-  const [activeTab, setActiveTab] = useState<'reservations' | 'parkings' | 'logs' | 'residents' | 'guards'>('reservations');
+  const [activeTab, setActiveTab] = useState<'reservations' | 'parkings' | 'logs' | 'residents' | 'guards' | 'poster'>('reservations');
   const [, setRefreshInterval] = useState<ReturnType<typeof setInterval> | null>(null);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [sortBy, setSortBy] = useState<'time-remaining' | 'plate' | 'start'>('time-remaining');
@@ -840,11 +842,12 @@ export default function AdminPanel({ user }: AdminPanelProps) {
           🅿️ Parkings ({parkings.length})
         </button>
         <button className={`tab ${activeTab === 'guards' ? 'tab-active' : ''}`} onClick={() => setActiveTab('guards')}>Guard Accounts</button>
+        <button className={`tab ${activeTab === 'poster' ? 'tab-active' : ''}`} onClick={() => setActiveTab('poster')}>Entrance QR &amp; Poster</button>
       </div>
 
       {/* Tab Content */}
       <div className="tab-content">
-        {activeTab === 'guards' ? <GuardManagement /> : activeTab === 'reservations' ? (
+        {activeTab === 'poster' ? <ParkingPoster buildingName={buildingName || parkings[0]?.name || 'Guest Parking'} /> : activeTab === 'guards' ? <GuardManagement /> : activeTab === 'reservations' ? (
           <div className="reservations-section">
             <div className="section-header">
               <h2>Active Reservations</h2>

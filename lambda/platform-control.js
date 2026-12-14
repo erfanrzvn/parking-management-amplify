@@ -56,7 +56,7 @@ exports.handler = async event => {
       if(method==='GET'&&!match[2])return response(200,clean(row));
       if(method==='POST'&&match[2]){
         if(row.status!=='ERROR')return response(409,{message:'Only failed provisioning can be retried'});
-        const next={...row,status:'QUEUED',attempt:row.attempt+1,error:null,updatedAt:new Date().toISOString()};
+        const next={...row,status:'QUEUED',attempt:row.attempt+1,error:null,healthAttempts:0,healthPasses:0,healthMessage:null,updatedAt:new Date().toISOString()};
         await db.send(new ddb.PutCommand({TableName:table(),Item:next,ConditionExpression:'#status = :error AND attempt = :attempt',ExpressionAttributeNames:{'#status':'status'},ExpressionAttributeValues:{':error':'ERROR',':attempt':row.attempt}}));
         await start(next);return response(202,clean(next));
       }

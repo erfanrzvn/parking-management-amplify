@@ -8,11 +8,12 @@ import GuestReservation from './components/GuestReservation';
 import LoginPage from './components/LoginPage';
 import './App.css';
 
-function App() {
+function App({ buildingName }: { buildingName?: string }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [userRole, setUserRole] = useState<'admin' | 'resident' | 'guard' | null>(null);
   const [showLogin, setShowLogin] = useState(false);
   const [user, setUser] = useState<any>(null);
+  const [guestView, setGuestView] = useState(new URLSearchParams(location.search).get('view') === 'guest');
 
   useEffect(() => {
     console.log('App mounted, checking auth status...');
@@ -84,6 +85,7 @@ function App() {
   // Removed sensitive app state logging
 
   // Show login page
+  if (guestView) return <div className="app"><GuestReservation onLoginClick={()=>{setGuestView(false);setShowLogin(true);}} /></div>;
   if (showLogin && !isAuthenticated) {
     console.log('Rendering: Login page');
     return (
@@ -121,7 +123,7 @@ function App() {
 
         <main className="main-content">
           {userRole === 'guard' ? <GuardPanel /> : userRole === 'admin' ? (
-            <AdminPanel user={user} />
+            <AdminPanel user={user} buildingName={buildingName} />
           ) : (
             <ResidentPanel user={user} />
           )}
