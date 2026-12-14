@@ -184,6 +184,16 @@ try {
     await page.getByRole('heading',{name:'New layout building',exact:true}).waitFor();
     assert.equal(await page.getByLabel('Initial administrator password',{exact:true}).inputValue(),'');
     await check('platform-created');
+    platformRows[0].status='ERROR';platformRows[0].error='Temporary provisioning failure';
+    await page.route('https://platform.example.test/tenants/t-layout-test/retry',route=>{
+      platformRows[0].status='QUEUED';platformRows[0].stage='CREATE_STACK';delete platformRows[0].error;
+      return route.fulfill({json:platformRows[0]});
+    });
+    await page.reload();await page.getByRole('button',{name:'Retry provisioning',exact:true}).waitFor();
+    await check('platform-retry-error-state');
+    await page.getByRole('button',{name:'Retry provisioning',exact:true}).click();
+    await page.getByRole('button',{name:'Retry provisioning',exact:true}).waitFor({state:'detached'});
+    await check('platform-retry-queued');
     await page.close();
     console.log(`PASS ${width}px`);
   }
